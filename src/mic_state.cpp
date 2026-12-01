@@ -255,8 +255,14 @@ void parseSettingsList(const std::string& text, MicState& state) {
     if (!state.gainKnown) state.gain = true;
     // 一定の雑音を消す・自動音量調整だけが無い = 入れたあと Frame をまだ再起動していない（WirePlumber が前の
     // 90-frame-mic.conf のまま）。ほかの 2 つは使えるので、失敗にはしない
-    state.steadyMissing = state.echoKnown && state.nsKnown && !state.steadyKnown;
     state.gainMissing = state.echoKnown && state.nsKnown && !state.gainKnown;
+    // 0.4.0 から更新して再起動する前は、frame-mic.steady-noise は 0.4.0 の tracker が知っていても、install.sh が
+    // frame-mic.auto-gain を見て「一定の雑音を消す」のサービスを止めている。押しても効かないので、まだ無い扱いにする
+    if (state.gainMissing) {
+        state.steadyKnown = false;
+        state.steady = false;
+    }
+    state.steadyMissing = state.echoKnown && state.nsKnown && !state.steadyKnown;
     if (!state.echoKnown || !state.nsKnown) {
         // 一覧に無い = WirePlumber に frame-mic-tracker と 90-frame-mic.conf が入っていない
         std::fprintf(stderr, "[マイク] 設定 %s / %s が一覧にありません\n", kEchoCancelKey, kNoiseSuppressionKey);

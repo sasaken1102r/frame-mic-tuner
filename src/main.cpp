@@ -930,8 +930,9 @@ MicState fakeState(const Options& options) {
     state.echo = options.fakeEchoGiven ? options.fakeEcho : !earphones;
     state.nsKnown = true;
     state.ns = options.fakeNs && !options.fakeSteady;  // パネルと同じく、2 つはどちらか 1 つ
-    state.steadyMissing = options.fakeSteadyMissing;
-    state.steadyKnown = !options.fakeSteadyMissing;
+    // 自動音量調整の設定が無い（0.4.0 からの再起動前）なら、一定の雑音を消すも無い扱い（parseSettingsList と同じ）
+    state.steadyMissing = options.fakeSteadyMissing || options.fakeGainMissing;
+    state.steadyKnown = !state.steadyMissing;
     state.steady = state.steadyKnown && options.fakeSteady;
     state.gainMissing = options.fakeGainMissing;
     state.gainKnown = !options.fakeGainMissing;
@@ -1418,8 +1419,10 @@ int runSelfTest() {
                parseSettingFromList(list, kNoiseSuppressionKey, ns) && ns);
     {
         // 一定の雑音を消す: 一覧にある（入れて Frame を再起動した）とき・無い（再起動前）とき・切り替えの仕組みが無いとき
+        const std::string steadyLine = "\n- Id: frame-mic.steady-noise\n  Default: false\n  Value: true\t[Saved: true]\n";
+        const std::string gainOnLine = "\n- Id: frame-mic.auto-gain\n  Default: true\n  Value: true\t[Saved: true]\n";
         MicState withSteady;
-        parseSettingsList(list + "\n- Id: frame-mic.steady-noise\n  Default: false\n  Value: true\t[Saved: true]\n", withSteady);
+        parseSettingsList(list + steadyLine + gainOnLine, withSteady);
         expect("wpctl: 一覧から一定の雑音を消す = true（設定がある）",
                withSteady.steadyKnown && withSteady.steady && !withSteady.steadyMissing &&
                    withSteady.readError == MicError::None && withSteady.nsKnown && withSteady.ns);
@@ -1440,6 +1443,12 @@ int runSelfTest() {
         expect("wpctl: 自動音量調整が無い（Frame の再起動前）→ 失敗にせず「再起動が要る」印・値はオンのまま",
                oldConfig.gainMissing && !oldConfig.gainKnown && oldConfig.gain && oldConfig.readError == MicError::None);
         expect("wpctl: 切り替えの仕組みも無い → 自動音量調整の「再起動が要る」印は立てない", !none.gainMissing);
+        // 0.4.0 から更新して再起動する前: 一定の雑音を消すは 0.4.0 の tracker が知っているが、サービスは止まっている
+        MicState from040;
+        parseSettingsList(list + steadyLine, from040);
+        expect("wpctl: 一定の雑音を消すはあるが自動音量調整が無い（0.4.0 からの再起動前）→ 一定の雑音を消すも「再起動が要る」",
+               from040.gainMissing && from040.steadyMissing && !from040.steadyKnown && !from040.steady &&
+                   from040.readError == MicError::None);
     }
 
     // systemctl --user is-enabled の出力
