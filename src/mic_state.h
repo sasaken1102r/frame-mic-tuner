@@ -44,6 +44,8 @@ constexpr const char* kSteadyNodeName = "frame_mic_denoise_capture";
 constexpr const char* kSteadyStagePrefix = "frame_mic_denoise";
 /** 自動音量調整なしのエコー除去のノード名の頭（つながりの段の見分け。_capture / _source が付く）。 */
 constexpr const char* kOwnEchoStagePrefix = "frame_mic_ec";
+/** 自動音量調整なしのエコー除去が動いているかを見るノード（tracker が見るのと同じ、マイク側の出口）。 */
+constexpr const char* kOwnEchoNodeName = "frame_mic_ec_source";
 /** 消す強さ（dB）の param 名と範囲（contrib/denoise/frame-mic-denoise.conf。0 dB = 何もしない）。 */
 constexpr const char* kSteadyDbParam = "denoise:Strength (dB)";
 constexpr double kSteadyDbMin = 0.0;
@@ -141,6 +143,8 @@ struct MicState {
     bool steadyKnown = false;   ///< 一定の雑音を消すの値が読めたか
     bool steady = false;        ///< 一定の雑音を消す（true = オン）
     bool steadyMissing = false; ///< ほかの設定は読めたのに frame-mic.steady-noise が無い（入れたあと Frame をまだ再起動していない）
+    /// 0.4.0 から更新して再起動する前（steadyMissing の扱い）だが、WirePlumber には frame-mic.steady-noise が true で残っている
+    bool steadyLeftOn = false;
     bool gainKnown = false;     ///< 自動音量調整の値が読めたか
     bool gain = true;           ///< 自動音量調整（true = オン。読めないときもオンとして扱う。WirePlumber の既定と同じ）
     bool gainMissing = false;   ///< ほかの設定は読めたのに frame-mic.auto-gain が無い（入れたあと Frame をまだ再起動していない）
@@ -154,6 +158,10 @@ struct MicState {
     NsParams nsParams;          ///< ノイズ除去の強さ
     bool nsApplied = true;      ///< ノイズ除去の強さの「かけたい値」を今のノードにかけ終えている（かけたい値が無いときも true）
     SteadyParams steadyParams;  ///< 一定の雑音を消す強さ
+    /// 自動音量調整なしのエコー除去（frame_mic_ec_source）があるか。自動音量調整がオフでエコー除去がオンのときだけ読む
+    /// （ほかのときは使わないので、毎秒の pw-dump を増やさない）。同じプロセスでも、エコー除去のモジュールは nofail で
+    /// 読み込むので、一定の雑音を消すのノードがあっても、こちらは無いことがある
+    bool ownEchoKnown = false;
     bool steadyApplied = true;  ///< 一定の雑音を消す強さの「かけたい値」を今のノードにかけ終えている（かけたい値が無いときも true）
     AudioDevices devices;       ///< 音の出口とマイクの一覧と、今の既定
     MicError readError = MicError::None;   ///< 直近の読み取りの失敗
@@ -280,6 +288,14 @@ bool needNsWrite(const NsParams& now, double vad, double grace, bool onlyIfChang
  * @return 読めた値（ノードが無ければ nodeKnown = false）
  */
 SteadyParams parseSteadyDump(const std::string& text);
+
+/**
+ * 「pw-dump <ノード名>」の出力（JSON）に、その名前のノードがあるか。
+ * @param text 出力
+ * @param nodeName ノード名（例: kOwnEchoNodeName）
+ * @return あれば true
+ */
+bool parseNodePresent(const std::string& text, const char* nodeName);
 
 /**
  * 一定の雑音を消す段の今の値を読む（pw-dump frame_mic_denoise_capture）。

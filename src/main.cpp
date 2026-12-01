@@ -728,7 +728,7 @@ void printState(const MicState& state) {
     const auto onOff = [](bool known, bool value) { return known ? (value ? "オン（true）" : "オフ（false）") : "読めません"; };
     std::printf("エコー除去 (%s): %s\n", kEchoCancelKey, onOff(state.echoKnown, state.echo));
     std::printf("エコー除去の自動音量調整 (%s): %s\n", kAutoGainKey, gainValueText(state, "オン（true）", "オフ（false）").c_str());
-    if (state.gainKnown && !state.gain && state.echoKnown && state.echo && !state.steadyParams.nodeKnown) {
+    if (state.gainKnown && !state.gain && state.echoKnown && state.echo && !state.ownEchoKnown) {
         std::printf("自動音量調整なしのエコー除去が動いていません（%s）。いまは Valve のエコー除去（自動音量調整あり）です\n",
                     kDenoiseServiceName);
     }
@@ -969,6 +969,8 @@ MicState fakeState(const Options& options) {
         state.steadyParams.dbKnown = true;
         state.steadyParams.db = options.fakeSteadyDb;
     }
+    // 自動音量調整なしのエコー除去も同じプロセス（readMicState と同じく、自動音量オフ・エコー除去オンのときだけ読む）
+    state.ownEchoKnown = state.gainKnown && !state.gain && state.echo && !options.fakeDenoiseStopped;
     const MicError error = options.fakeError;
     if (error == MicError::WriteSettings || error == MicError::WriteAutostart || error == MicError::WriteEcho ||
         error == MicError::WriteNs || error == MicError::WriteSteady || error == MicError::WriteGain ||
@@ -1449,6 +1451,11 @@ int runSelfTest() {
         expect("wpctl: 一定の雑音を消すはあるが自動音量調整が無い（0.4.0 からの再起動前）→ 一定の雑音を消すも「再起動が要る」",
                from040.gainMissing && from040.steadyMissing && !from040.steadyKnown && !from040.steady &&
                    from040.readError == MicError::None);
+        MicState from040Off;
+        parseSettingsList(list + "\n- Id: frame-mic.steady-noise\n  Default: false\n  Value: false\t[Saved: false]\n",
+                          from040Off);
+        expect("wpctl: 0.4.0 で一定の雑音を消すをオンにしたまま → オフに書く印、オフなら印なし、再起動後は印なし",
+               from040.steadyLeftOn && !from040Off.steadyLeftOn && from040Off.steadyMissing && !withSteady.steadyLeftOn);
     }
 
     // systemctl --user is-enabled の出力
@@ -1545,6 +1552,12 @@ int runSelfTest() {
                steadyParams.nodeKnown && steadyParams.nodeId == 88 && steadyParams.dbKnown && steadyParams.db == 20.0);
         expect("pw-dump: サービスが動いていない（[]）・ns_capture だけ → 一定の雑音を消すのノードは無い",
                !parseSteadyDump("[]\n").nodeKnown && !parseSteadyDump(dump).nodeKnown && !parseNsDump(steadyDump).nodeKnown);
+        // pw-dump frame_mic_ec_source（自動音量調整なしのエコー除去。Props に LADSPA の control は無い）
+        const std::string ownEchoDump = R"json([{"id": 40, "type": "PipeWire:Interface:Node", "info": {
+            "props": {"node.name": "frame_mic_ec_source", "filter.smart.name": "frame-mic-tuner-ec-source"}}}])json";
+        expect("pw-dump: frame_mic_ec_source があればある、[]・一定の雑音を消すのノードだけなら無い（nofail で読めなかったとき）",
+               parseNodePresent(ownEchoDump, kOwnEchoNodeName) && !parseNodePresent("[]\n", kOwnEchoNodeName) &&
+                   !parseNodePresent(steadyDump, kOwnEchoNodeName));
         expect("一定の雑音を消す強さ: 範囲外と端数を丸める（55 → 40、-3 → 0、12.4 → 12）",
                clampSteadyDb(55) == 40.0 && clampSteadyDb(-3) == 0.0 && clampSteadyDb(12.4) == 12.0);
         // 書いた値が読み返しに出ない（PipeWire 1.6、一度も動いていないフィルター）ときの扱いは、ノイズ除去と同じ

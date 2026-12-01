@@ -1685,7 +1685,7 @@ void MicPanel::drawFine(const frame_ui::Canvas& ui, const UiText& t, const Panel
         if (viewingActive_ && state.loaded) {
             if (state.gainMissing) {
                 gainNote_ = t.gainNeedsReboot;
-            } else if (state.gainKnown && !state.gain && state.echoKnown && state.echo && !state.steadyParams.nodeKnown) {
+            } else if (state.gainKnown && !state.gain && state.echoKnown && state.echo && !state.ownEchoKnown) {
                 gainNote_ = t.gainStopped;  // 自動音量調整なしの方が動いていないので、Valve の（自動音量調整あり）のまま
                 gainNoteDanger_ = true;
             }

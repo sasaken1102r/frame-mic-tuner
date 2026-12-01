@@ -258,7 +258,11 @@ void parseSettingsList(const std::string& text, MicState& state) {
     state.gainMissing = state.echoKnown && state.nsKnown && !state.gainKnown;
     // 0.4.0 から更新して再起動する前は、frame-mic.steady-noise は 0.4.0 の tracker が知っていても、install.sh が
     // frame-mic.auto-gain を見て「一定の雑音を消す」のサービスを止めている。押しても効かないので、まだ無い扱いにする
+    state.steadyLeftOn = false;
     if (state.gainMissing) {
+        // 0.4.0 でオンにしたまま残っている印（声以外を消す・オフを選んだら、こちらもオフに書いておく。再起動したあと
+        // 両方のノイズ除去が入らないように）
+        state.steadyLeftOn = state.steadyKnown && state.steady;
         state.steadyKnown = false;
         state.steady = false;
     }
@@ -269,6 +273,10 @@ void parseSettingsList(const std::string& text, MicState& state) {
         state.readError = MicError::NotInstalled;
     }
 }
+
+namespace {
+bool readOwnEchoPresent();  // 下（parseNodePresent のあと）で定義
+}  // namespace
 
 MicState readMicState(bool withAutostart) {
     MicState state;
@@ -297,6 +305,8 @@ MicState readMicState(bool withAutostart) {
 
     state.nsParams = readNsParams();
     state.steadyParams = readSteadyParams();
+    // 自動音量調整なしのエコー除去は、使いたいとき（自動音量オフ・エコー除去オン）だけ確かめる
+    if (state.gainKnown && !state.gain && state.echoKnown && state.echo) state.ownEchoKnown = readOwnEchoPresent();
 
     if (!withAutostart) return state;
     // is-enabled は「無効」「見つからない」でも 0 以外の終了コードを返すので、出力で見分ける
@@ -324,9 +334,11 @@ bool sameMicState(const MicState& a, const MicState& b) {
     const SteadyParams& sa = a.steadyParams;
     const SteadyParams& sb = b.steadyParams;
     const bool sameSteady = a.steadyKnown == b.steadyKnown && a.steady == b.steady && a.steadyMissing == b.steadyMissing &&
+                            a.steadyLeftOn == b.steadyLeftOn &&
                             sa.nodeKnown == sb.nodeKnown && sa.nodeId == sb.nodeId && sa.dbKnown == sb.dbKnown &&
                             sa.db == sb.db && a.steadyApplied == b.steadyApplied;
-    const bool sameGain = a.gainKnown == b.gainKnown && a.gain == b.gain && a.gainMissing == b.gainMissing;
+    const bool sameGain = a.gainKnown == b.gainKnown && a.gain == b.gain && a.gainMissing == b.gainMissing &&
+                          a.ownEchoKnown == b.ownEchoKnown;
     return a.loaded == b.loaded && a.echoKnown == b.echoKnown && a.echo == b.echo && a.nsKnown == b.nsKnown &&
            a.ns == b.ns && a.linksKnown == b.linksKnown && a.inUse == b.inUse && a.muteKnown == b.muteKnown &&
            a.muted == b.muted && a.autostart == b.autostart && sameNs && a.nsApplied == b.nsApplied && sameSteady && sameGain &&
@@ -417,6 +429,30 @@ SteadyParams parseSteadyDump(const std::string& text) {
     }
     return params;
 }
+
+bool parseNodePresent(const std::string& text, const char* nodeName) {
+    int nodeId = -1;
+    std::map<std::string, double> controls;
+    return parseFilterDump(text, nodeName, nodeId, controls);
+}
+
+namespace {
+
+/**
+ * 自動音量調整なしのエコー除去のノードがあるかを読む（pw-dump frame_mic_ec_source）。
+ * @return あれば true（読めないときも false。そのとき tracker も Valve の方を使っているとみなす）
+ */
+bool readOwnEchoPresent() {
+    const std::vector<std::string> argv = {"pw-dump", kOwnEchoNodeName};
+    const CommandResult result = runCommand(argv);
+    if (!result.ok()) {
+        std::fprintf(stderr, "[エコー除去] 自動音量調整なしの方を読めません: %s\n", describeCommand(argv, result).c_str());
+        return false;
+    }
+    return parseNodePresent(result.out, kOwnEchoNodeName);
+}
+
+}  // namespace
 
 SteadyParams readSteadyParams() {
     const std::vector<std::string> argv = {"pw-dump", kSteadyNodeName};

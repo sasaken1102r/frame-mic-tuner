@@ -353,7 +353,9 @@ void MicWorker::run() {
                 // ときは、そちらは書かない（オンにしたいときは失敗）
                 bool nsOk = true;
                 bool steadyOk = true;
-                writeNoiseMode(command.ns, command.steady, true, !before.steadyMissing, nsOk, steadyOk);
+                // 0.4.0 でオンにしたまま残っている一定の雑音を消すは、オンにしないときだけオフに書く（再起動のあとに 2 つ入らないように）
+                const bool clearLeftOn = before.steadyLeftOn && !command.steady;
+                writeNoiseMode(command.ns, command.steady, true, !before.steadyMissing || clearLeftOn, nsOk, steadyOk);
                 if (before.steadyMissing && command.steady) {
                     std::fprintf(stderr, "[一定の雑音] 設定 %s が無いので、オンにできません（Frame の再起動が要ります）\n",
                                  kSteadyNoiseKey);
@@ -393,8 +395,10 @@ void MicWorker::run() {
                 // ノイズ除去の種類: オフにする方を先に書く。一定の雑音を消すの設定が無い（Frame をまだ再起動していない）ときは
                 // そちらは書かず、Valve のノイズ除去だけ書く（一定の雑音を消すにしたい出口は、使えるようになるまでオフ）
                 const bool writeNs = !skip || !before.nsKnown || before.ns != command.ns;
+                // 0.4.0 でオンにしたまま残っている一定の雑音を消すは、オンにしない出口ならオフに書く（再起動のあとに 2 つ入らないように）
                 const bool writeSteady =
-                    !before.steadyMissing && (!skip || !before.steadyKnown || before.steady != command.steady);
+                    (!before.steadyMissing && (!skip || !before.steadyKnown || before.steady != command.steady)) ||
+                    (before.steadyLeftOn && !command.steady);
                 if (before.steadyMissing && command.steady) {
                     std::fprintf(stderr, "[一定の雑音] 設定 %s が無いので、一定の雑音を消すはかけません（Frame の再起動が要ります）\n",
                                  kSteadyNoiseKey);

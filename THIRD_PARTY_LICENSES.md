@@ -57,6 +57,10 @@ SOFTWARE.
 - A copy of the author's own code for the "Apps & updates" list of the author's other Steam Frame apps, shared with those apps. It includes the icon PNGs of those apps, which are built into the program. It is not third-party code
 - License: MIT, the same as this repository ([LICENSE](LICENSE))
 
+### Echo canceller settings (`contrib/denoise/frame-mic-denoise.conf`)
+
+- The `aec.args` values of the second echo canceller (the WebRTC options, such as the `webrtc.aec3.*` filter lengths) were copied from SteamOS's own echo canceller config on the headset (`/etc/pipewire/microphone-filter-chain/microphone-filter-chain-echo-cancel-cpu.conf`, the main `echo_cancel_*` canceller), with only `webrtc.gain_control2.enabled` changed to `false`, so that it behaves like SteamOS's apart from the automatic gain control. Only these setting names and values were copied, not the file. The rest of the config is this project's own (MIT)
+
 ## Not bundled: libraries used from the headset
 
 The build links dynamically against these libraries, which are already installed on SteamOS (or come with SteamVR). None of their code is included in this repository or in the release tar.gz: the prebuilt binary in a release (`frame-mic-tuner-<version>.tar.gz`) links to the copies already on the headset and ships with this file, [LICENSE](LICENSE) and [third_party/openvr/LICENSE](third_party/openvr/LICENSE). The licenses below were checked against the packages installed on a Steam Frame (SteamOS, `pacman -Qi`, 2026-09-27).
